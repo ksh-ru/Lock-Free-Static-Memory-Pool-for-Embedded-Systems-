@@ -2,22 +2,14 @@
 /* ****** 嵌入式無鎖靜態記憶體池 (Lock-Free Static Memory Pool for Embedded Systems) ****** */
 
 /* ************* 專案情境設定 ************* */
-/* 在 Windows 上模擬一塊微控制器 (MCU) 的環境。程式啟動時，只能宣告一塊大小為 1MB 的靜態全域陣列（模擬晶片上的 SRAM）。 */
-/* 專案的所有記憶體分配與回收，都必須在這塊 1MB 的陣列內部進行，嚴格禁止在執行期間呼叫作業系統的 malloc 或 new。 */
-/* 這個型別只能宣告為全域/靜態物件 */
+/* 在 Windows 上模擬一塊微控制器 (MCU) 的環境。嚴格禁止在執行期間呼叫作業系統的 malloc 或 new。這個型別只能宣告為全域/靜態物件。 */
 
 /* ************* 核心功能與規格 ************* */
-/* 靜態預分配 (Static Pre-allocation)： 使用 std::array<uint8_t, 1024 * 1024> 作為底層儲存空間，確保零系統呼叫延遲。 */
-/* 定長區塊管理 (Fixed-size Blocks)： 實作多個不同大小的記憶體池（例如 16 Bytes, 32 Bytes, 64 Bytes）。這能解決記憶體碎片化問題，且分配與回收的時間複雜度必須為絕對的 O(1)。 */
-/* 侵入式空閒串列 (Intrusive Free List)： 利用未使用的記憶體區塊本身來儲存「下一個空閒區塊」的指標，不額外消耗記憶體來維護資料結構。*/
-/* 強制記憶體對齊 (Memory Alignment)： 提供介面確保回傳的記憶體位址是 4-byte 或 8-byte 對齊，以模擬 ARM Cortex-M 等硬體架構的嚴格對齊要求。*/
-/* 無鎖併發控制 (Lock-Free Thread Safety)： 使用 C++11 <atomic> 實作無鎖機制（如利用 CAS - Compare-And-Swap 指令）來保護 Free List，確保在多執行緒（模擬硬體中斷）下依然安全且無延遲。*/
-
-/* ====== 建立時執行 MyClass* obj = new (MyPool) MyClass ====== */
-/* ======================================================= */
-/* =================== 刪除時執行兩步驟 =================== */
-/* ============ STEP 1. obj->~MyClass() ================== */
-/* ============ STEP 2. MyPool.deallocate(obj) =========== */
+/* 靜態預分配 (Static Pre-allocation)： 使用 std::array`<uint8_t, POOL_SIZE>` 作為底層儲存空間，確保零系統呼叫延遲。 */
+/* 定長區塊管理 (Fixed-size Blocks)： 自定義記憶體池的大小。且分配與回收的時間複雜度必須為絕對的 O(1)。 */
+/* 侵入式空閒串列 (Intrusive Free List)： 利用未使用的記憶體區塊本身來儲存「下一個空閒區塊」的指標，不額外消耗記憶體來維護資料結構 */
+/* 強制記憶體對齊 (Memory Alignment)： 提供介面確保回傳的記憶體位址是 4-byte 或 8-byte 對齊，以模擬 ARM Cortex-M 等硬體架構的嚴格對齊要求 */
+/* 無鎖併發控制 (Lock-Free Thread Safety)： 使用 C++11 `<atomic>` 實作無鎖機制（如利用 CAS - Compare-And-Swap 指令）來保護 Free List，確保在多執行緒（模擬硬體中斷）下依然安全且無延遲 */
 
 #pragma once
 #include <array>
@@ -113,7 +105,7 @@ MemoryPool<POOL_SIZE, BLOCK_SIZE>::MemoryPool()
 	FreeNode *curr = head.load(std::memory_order_relaxed);
 	for (size_t i = BLOCK_SIZE; i < POOL_SIZE; i += BLOCK_SIZE)
 	{
-		curr->next = reinterpret_cast<FreeNode *>(&arr[i]);
+		curr->next = reinterpret_cast<FreeNode*>(&arr[i]);
 		curr = curr->next;
 	}
 	curr->next = nullptr;

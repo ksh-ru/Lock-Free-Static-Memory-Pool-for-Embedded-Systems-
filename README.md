@@ -1,0 +1,164 @@
+# 專案名稱: 嵌入式無鎖靜態記憶體池 (Lock-Free Static Memory Pool for Embedded Systems)
+
+## 專案情境設定
+
+* 在 Windows 上模擬一塊微控制器 (MCU) 的環境。嚴格禁止在執行期間呼叫作業系統的 malloc 或 new。這個型別只能宣告為全域/靜態物件。
+
+## 核心功能與規格
+
+* 靜態預分配 (Static Pre-allocation)： 使用 `std::array<uint8_t, POOL_SIZE>` 作為底層儲存空間，確保零系統呼叫延遲。
+* 定長區塊管理 (Fixed-size Blocks)： 自定義記憶體池的大小。且分配與回收的時間複雜度必須為絕對的 O(1)。
+* 侵入式空閒串列 (Intrusive Free List)： 利用未使用的記憶體區塊本身來儲存「下一個空閒區塊」的指標，不額外消耗記憶體來維護資料結構
+* 強制記憶體對齊 (Memory Alignment)： 提供介面確保回傳的記憶體位址是 4-byte 或 8-byte 對齊，以模擬 ARM Cortex-M 等硬體架構的嚴格對齊要求
+* 無鎖併發控制 (Lock-Free Thread Safety)： 使用 C++11 `<atomic>` 實作無鎖機制（如利用 CAS - Compare-And-Swap 指令）來保護 Free List，確保在多執行緒（模擬硬體中斷）下依然安全且無延遲
+
+## Quick Start
+
+```cpp
+#include "MemoryPool.hpp"
+
+// 池子必須宣告為全域或 static(1MB 陣列放不進 stack)
+static MemoryPool<1024, 32> pool;   // 1024 bytes 分成 32 塊，每塊 32 bytes。可自定義 MemoryPool<POOL_SIZE, BLOCK_SIZE>
+
+int main() {
+    // 方式一:RAII(推薦)
+    auto p = makeUnique<MyClass>(pool, arg1, arg2);
+    if (!p) { /* 池子已滿 */ }
+    // 離開作用域自動解構 + 歸還
+
+    // 方式二:手動管理
+    void* mem = pool.allocate();
+    if (mem == nullptr) { /* 池子已滿 */ }
+    pool.deallocate(mem);
+}
+```
+
+### MemoryPool<POOL_SIZE， BLOCK_SIZE>
+
+| 簽章 | 說明 | 備註 |
+| --- | --- | --- |
+| `void* allocate() noexcept` | 取得一個區塊 | 池子耗盡時回傳 `nullptr`，不丟例外。O(1)、thread-safe(TODO) |
+| `void deallocate(void* p) noexcept` | 歸還區塊 | `nullptr` 為 no-op。傳入非本池的指標為 UB |
+| `static constexpr size_t capacity()` | 總區塊數 | 編譯期常數 |
+| `static constexpr size_t blocksize()` | 每塊 bytes 數 | 編譯期常數 |
+| `size_t used() const noexcept` | 目前配出的塊數 | 快照，僅供診斷 |
+| `size_t available() const noexcept` | 剩餘塊數 | 同上 |
+| `size_t peakUsage() const noexcept` | 歷史最高用量 | 只增不減 |
+
+```cpp
+// ❌ 錯誤:used() 是快照,檢查與配置之間可能被其他執行緒插隊
+if (pool.available() > 0) {
+    void* p = pool.allocate();
+    *p = ...;              // p 可能是 nullptr
+}
+
+// ✅ 正確:唯一可靠的方式是檢查 allocate 的回傳值
+void* p = pool.allocate();
+if (p != nullptr) { ... }
+```
+
+**編譯**:`g++ -std=c++17 -pthread your_code.cpp`
+
+### 工具
+
+| 簽章 | 說明 |
+| --- | --- |
+| `makeUnique<T>(pool, args...)` | 在指定池中建構型別 T 的物件，回傳自動歸還的 `unique_ptr`。池滿時回傳空指標 |
+| `new (pool) T(args...)` | placement new，在指定池中建立型別 T 的物件。建構子丟例外時記憶體自動回收 |
+
+## 架構
+
+```text
+arr: [ block0 ][ block1 ][ block2 ][ block3 ]
+head ──> block0 ──next──> block1 ──next──> ... ──> nullptr  
+         (未使用的塊，前 8 bytes 存 next 指標)
+```
+
+## Memory Order 分析
+
+| 操作 | order | 理由 |
+| --- | --- | --- |
+| allocate 初始 load | acquire | 後續會解引用 node->next,需與 deallocate 的 release 配對 |
+| allocate CAS | acquire / acquire | 取得區塊;失敗後重試仍需讀 node->next |
+| deallocate 初始 load | relaxed | 只取值不解引用 |
+| deallocate CAS | release | 發布 node->next 的寫入 |
+| 統計計數器 | relaxed | 不參與同步 |
+
+* 逐項選用最小必要的 memory order,而非一律採用預設的 seq_cst。
+
+## ABA 問題:發現、分析與修復
+
+### 重現
+
+壓力測試(8 執行緒、8 塊區塊的池子、每執行緒 100 萬次 allocate/deallocate)在 allocate() 的 CAS 迴圈中發生 Segmentation fault:
+
+![ABA_error_image1](./ABA_error_image1.png)
+
+除錯器顯示 node = 0x5。這不是合法的記憶體位址(合法的位址應該為8的倍數)，而是某條執行緒寫入的 thread_id —— 證明 free list 中混入了一個正在被當作資料使用的區塊。
+
+![ABA_error_image2](./ABA_error_image2.png)
+![ABA_error_image3](./ABA_error_image3.png)
+
+### 根因
+
+CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出後又放回的 X」:
+
+1. 執行緒 A 讀取 head == X，取得 X->next == Y，此時被中斷
+2. 執行緒 B 取走 X、取走 Y，再歸還 X。此時 head == X，但 Y 正被 B 使用中
+3. A 恢復執行，CAS 比較 head 仍為 X → 判定成功 → 將 head 設為 Y (因為 A 不知道 Y 被 B 取走了)
+4. 下一個 allocate() 取得 Y —— Y 同時屬於兩條執行緒
+
+被重複配置的區塊，其前 8 bytes(FreeNode::next 所在位置)被使用端當作資料覆寫，free list 隨即指向非法位址。
+
+### 為何本專案特別容易觸發
+
+所有區塊來自固定的靜態陣列,位址會被高頻重複使用。相較之下,一般 heap 配置器因位址不易立即重用,ABA 的觸發機率顯著較低。
+
+## 測試策略
+
+### 單執行緒功能測試
+
+1. 測試全部借出後借出地址是否為 8 的倍數 借出的位置是否重複(利用set容器驗證) 是否成功計借出全部位址。並且全部借出後對比 set 的容器裡的值數量是否和池子的容量相同。
+2. 測試全部借出後 FreeList 是否為空
+3. 測試歸還後功能是否正常。全部歸還後再度全部借出
+4. 透過多輪的借出和歸還，測試used(), available(), peakUsage() 的計算是否正確
+5. RAII 功能測試。測試 makeUnique 的各種功能是否正常，以及丟出例外時的處理是否如預期
+
+### 多執行緒功能測試
+
+#### 測試方法
+
+每條執行緒取得區塊後,寫入自身 thread_id,yield() 讓出時間片,再讀回比對。若讀到的值不是自己寫的,代表該區塊同時被配置給了另一條執行緒。
+使用 volatile 指標,避免編譯器將寫入與讀回優化合併,導致檢查失效。  
+用 `std::thread::hardware_concurrency()` 得到本機邏輯核心數為 12，但因為池子容量為 8 塊，因此執行緒數量採用 8 條，避免大於 8 執行緒配置不到記憶體，無法達成測試競爭的效果。使用高迴圈次數(100萬次)及小池子來最大化競爭密度。大池子因為競爭稀疏反而測不出東西  
+
+#### 壓力測試本身的設計考量
+
+測試用的 conflictCount 採用 memory_order_relaxed。除了成本考量外,更重要的是過度同步會抑制執行緒交錯,反而降低目標 race 的觸發機率。子執行緒僅累加原子計數器,所有檢查在 join() 之後於主執行緒進行，因為輸出與計數本身並非執行緒安全。
+
+#### 侷限
+
+並行 bug 是機率性的,通過測試不等於沒有 bug,之後會加入 ThreadSanitizer (TODO)。
+
+## 設計取捨
+
+1. 耗盡時回傳 nullptr,而非丟 `std::bad_alloc`:
+    * 理由:嵌入式情境。例外機制需要 unwinding table 佔 ROM,且丟例外的延遲不可預測,與「O(1) 最壞延遲」的設計目標衝突。
+    * 代價:使用者必須自己檢查回傳值,忘記檢查就是解引用 null 。
+2. 統計介面定位為診斷用途,不保證即時準確
+    * 理由:並行環境下在回傳瞬間就可能過時,想要一致的話需要鎖,違背 lock-free 目標。
+    * 代價:使用者不能用它做控制流程判斷。已在上方中明確標註。
+3. operator new 使用具體型別而非泛型模板
+    * 理由:原本寫成 `template<typename Pool> void* operator new(size_t, Pool&)`,結果 `std::set` 內部的 `::new(__node) _Rb_tree_node<...>` 也匹配到這個多載,編譯時報出「對紅黑樹節點指標呼叫 blocksize()」的錯誤。改回 `MemoryPool<P,B>&` 恢復型別隔離。
+    * 教訓:過度泛型會破壞型別隔離,operator new 這種全域多載尤其危險。
+4. makeUnique 採用 placement new 的自動回收,而非手動 try/catch
+    * 理由:建構子丟例外時,編譯器自動呼叫配對的 placement delete,程式碼最短。
+    * 代價:GCC 的 -Wmismatched-new-delete 對此有誤報,需局部抑制。已用 Boom 測試(1000 次例外)證明回收正確。
+
+## 已知限制
+
+* ABA 問題尚未修復 —— 高競爭下可能導致同一區塊被重複配置。分析見 ABA 章節,修復進行中。
+* 未進行 ThreadSanitizer 驗證(MinGW 不支援,需 Linux 環境)
+* 未做效能 benchmark 與 new/delete 的延遲對比
+* 多尺寸池分派(16/32/64 bytes)未實作
+* 未建置 CMake / CI

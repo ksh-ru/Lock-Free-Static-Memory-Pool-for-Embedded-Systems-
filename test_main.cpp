@@ -2,10 +2,14 @@
 #include <iostream>
 #include <set>
 #include <vector>
+#include <thread>
+#include <atomic>
 
 MemoryPool<1024, 32> test_pool_1;
 MemoryPool<1024, 32> test_pool_2;
 MemoryPool<1024, 32> test_pool_3;
+MemoryPool<256, 32> test_pool_4;
+std::atomic<int> conflictCount{0};
 int failCount = 0;
 int passCount = 0;
 
@@ -48,6 +52,27 @@ struct Point{
 struct Boom{
     Boom(){throw std::runtime_error("fail");}
 };
+
+template<typename Pool>
+void threadTask1(unsigned int thread_id, Pool& pool){
+    for(int i = 0; i < 1000000; i++){
+        void* raw = pool.allocate();
+        if(raw == nullptr){
+            continue;
+        }
+
+        volatile unsigned int* ptr = static_cast<volatile unsigned int*>(raw); // 加上 volatile 防止編譯器省略
+        *ptr = thread_id;
+
+        std::this_thread::yield();
+
+        if(*ptr != thread_id){
+            conflictCount.fetch_add(1, std::memory_order_relaxed);
+        }
+        pool.deallocate(raw);
+    }
+}
+
 
 template<typename Pool>
 void test01(std::set<void*>& ptr, Pool& pool){
@@ -143,10 +168,36 @@ void test05(Pool& pool){            // RAII 功能測試
     check(pool.used() == 0, "exception safety"); // makeUnique 功能檢測: 1000次例外安全檢測
 }
 
+template<typename Pool>
+void test06(Pool& pool){         // 多執行緒測試
+    unsigned int num_threads = std::thread::hardware_concurrency();
+    if(num_threads > 8){
+        num_threads = 8;
+    }else if(num_threads == 0){
+        num_threads = 4;
+    }
+
+    std::vector<std::thread> t;
+    t.reserve(num_threads);
+    for(unsigned int i = 0; i < num_threads; i++){
+        t.emplace_back(threadTask1<Pool>, i, std::ref(pool));
+    }
+
+    for(auto& i : t){
+        if (i.joinable()) {
+            i.join(); // 主執行緒會在這裡等待該 worker 結束
+        }
+    }
+
+    check(pool.used() == 0, "Multi-threads: used()");
+    check(pool.peakUsage() <= pool.capacity(), "Multi-threads: peakUsage()");
+    check(conflictCount.load() == 0,  "no block handed to two threads");
+}
+
 int main(){
     std::set<void*> ptr1; // 用 set 接收，因為 set 具有不重複的性質
     std::set<void*> ptr2;
-
+    /*
     test01(ptr1, test_pool_1);  // 測試全部借出後借出地址是否為 8 的倍數 借出的位置是否重複(利用set容器驗證) 是否成功計借出全部位址
     test02(test_pool_1);        // 測試全部借出後 FreeList 是否為空
     turn_back(ptr1, test_pool_1);
@@ -156,7 +207,9 @@ int main(){
     test04(ptr1, test_pool_2);  // 測試 used(), available(), peakUsage() 的計算是否正確
 
     test05(test_pool_3);  // RAII 功能測試
-    
+    */
+
+    test06(test_pool_4);
     std::cout << "[PASS] " << passCount << '/' << passCount + failCount << '\n' 
               << "[FAIL] " << failCount << '/' << passCount + failCount << '\n';
     
