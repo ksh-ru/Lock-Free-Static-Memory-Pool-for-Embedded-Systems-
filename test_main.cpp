@@ -197,17 +197,18 @@ void test06(Pool& pool){         // 多執行緒測試
 int main(){
     std::set<void*> ptr1; // 用 set 接收，因為 set 具有不重複的性質
     std::set<void*> ptr2;
-    /*
+    
     test01(ptr1, test_pool_1);  // 測試全部借出後借出地址是否為 8 的倍數 借出的位置是否重複(利用set容器驗證) 是否成功計借出全部位址
+
     test02(test_pool_1);        // 測試全部借出後 FreeList 是否為空
     turn_back(ptr1, test_pool_1);
+    
     test03(ptr2, test_pool_1);  // 測試歸還是否成功
     turn_back(ptr2, test_pool_1);
 
     test04(ptr1, test_pool_2);  // 測試 used(), available(), peakUsage() 的計算是否正確
 
     test05(test_pool_3);  // RAII 功能測試
-    */
 
     test06(test_pool_4);
     std::cout << "[PASS] " << passCount << '/' << passCount + failCount << '\n' 

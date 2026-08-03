@@ -33,11 +33,11 @@ int main() {
 }
 ```
 
-### MemoryPool<POOL_SIZE， BLOCK_SIZE>
+### MemoryPool<POOL_SIZE, BLOCK_SIZE>
 
 | 簽章 | 說明 | 備註 |
 | --- | --- | --- |
-| `void* allocate() noexcept` | 取得一個區塊 | 池子耗盡時回傳 `nullptr`，不丟例外。O(1)、thread-safe(TODO) |
+| `void* allocate() noexcept` | 取得一個區塊 | 池子耗盡時回傳 `nullptr`，不丟例外。O(1)、thread-safe |
 | `void deallocate(void* p) noexcept` | 歸還區塊 | `nullptr` 為 no-op。傳入非本池的指標為 UB |
 | `static constexpr size_t capacity()` | 總區塊數 | 編譯期常數 |
 | `static constexpr size_t blocksize()` | 每塊 bytes 數 | 編譯期常數 |
@@ -46,7 +46,7 @@ int main() {
 | `size_t peakUsage() const noexcept` | 歷史最高用量 | 只增不減 |
 
 ```cpp
-// ❌ 錯誤:used() 是快照,檢查與配置之間可能被其他執行緒插隊
+// ❌ 錯誤:used() 是快照，檢查與配置之間可能被其他執行緒插隊
 if (pool.available() > 0) {
     void* p = pool.allocate();
     *p = ...;              // p 可能是 nullptr
@@ -69,22 +69,27 @@ if (p != nullptr) { ... }
 ## 架構
 
 ```text
+head (uint64_t):
+┌────────────────────────┬──────────────┐
+│   version  48 bits     │ index 16 bits│
+└────────────────────────┴──────────────┘
+
 arr: [ block0 ][ block1 ][ block2 ][ block3 ]
-head ──> block0 ──next──> block1 ──next──> ... ──> nullptr  
-         (未使用的塊，前 8 bytes 存 next 指標)
+head ─→ idx 0 ─next_index→ idx 1 ─→ ... ─→ NULL_IDX (0xFFFF)
+        (未使用的塊，前 8 bytes 存下一個空閒塊的「索引」)
 ```
 
 ## Memory Order 分析
 
 | 操作 | order | 理由 |
 | --- | --- | --- |
-| allocate 初始 load | acquire | 後續會解引用 node->next,需與 deallocate 的 release 配對 |
-| allocate CAS | acquire / acquire | 取得區塊;失敗後重試仍需讀 node->next |
+| allocate 初始 load | acquire | 後續會解引用 node->next_index，需與 deallocate 的 release 配對 |
+| allocate CAS | acquire / acquire | 取得區塊;失敗後重試仍需讀 node->next_index |
 | deallocate 初始 load | relaxed | 只取值不解引用 |
-| deallocate CAS | release | 發布 node->next 的寫入 |
+| deallocate CAS | release | 發布 node->next_index 的寫入 |
 | 統計計數器 | relaxed | 不參與同步 |
 
-* 逐項選用最小必要的 memory order,而非一律採用預設的 seq_cst。
+* 逐項選用最小必要的 memory order，而非一律採用預設的 seq_cst。
 
 ## ABA 問題:發現、分析與修復
 
@@ -112,7 +117,19 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 
 ### 為何本專案特別容易觸發
 
-所有區塊來自固定的靜態陣列,位址會被高頻重複使用。相較之下,一般 heap 配置器因位址不易立即重用,ABA 的觸發機率顯著較低。
+所有區塊來自固定的靜態陣列，位址會被高頻重複使用。相較之下，一般 heap 配置器因位址不易立即重用，ABA 的觸發機率顯著較低。
+
+### 修復
+
+* 方案:head 從 atomic<FreeNode*> 改為 atomic<uint64_t>，打包 16-bit Index + 48-bit Version
+* 每次成功修改 head, Version +1，使 CAS 能分辨「原本的 X」與「取出後放回的 X」
+* 指標方案(高 16 bits 存 Version)僅剩 16 bits,微秒等級即繞回一輪;本專案所有區塊位於同一靜態陣列,可用索引取代指標,換得 48 bits Version,且不依賴任何平台的位址寬度假設。48 bits 繞回所需修改次數可以達到 10 的 14 次方量級。
+* Version 是機率性保護，非絕對保證，位元數決定繞回難度。
+
+### 驗證
+
+* 修復前:壓力測試 segfault
+* 修復後:同一測試全綠, 單執行緒測試亦維持通過
 
 ## 測試策略
 
@@ -128,37 +145,38 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 
 #### 測試方法
 
-每條執行緒取得區塊後,寫入自身 thread_id,yield() 讓出時間片,再讀回比對。若讀到的值不是自己寫的,代表該區塊同時被配置給了另一條執行緒。
-使用 volatile 指標,避免編譯器將寫入與讀回優化合併,導致檢查失效。  
+每條執行緒取得區塊後，寫入自身 thread_id,yield() 讓出時間片，再讀回比對。若讀到的值不是自己寫的，代表該區塊同時被配置給了另一條執行緒。
+使用 volatile 指標，避免編譯器將寫入與讀回優化合併，導致檢查失效。  
 用 `std::thread::hardware_concurrency()` 得到本機邏輯核心數為 12，但因為池子容量為 8 塊，因此執行緒數量採用 8 條，避免大於 8 執行緒配置不到記憶體，無法達成測試競爭的效果。使用高迴圈次數(100萬次)及小池子來最大化競爭密度。大池子因為競爭稀疏反而測不出東西  
 
 #### 壓力測試本身的設計考量
 
-測試用的 conflictCount 採用 memory_order_relaxed。除了成本考量外,更重要的是過度同步會抑制執行緒交錯,反而降低目標 race 的觸發機率。子執行緒僅累加原子計數器,所有檢查在 join() 之後於主執行緒進行，因為輸出與計數本身並非執行緒安全。
+測試用的 conflictCount 採用 memory_order_relaxed。除了成本考量外，更重要的是過度同步會抑制執行緒交錯，反而降低目標 race 的觸發機率。子執行緒僅累加原子計數器，所有檢查在 join() 之後於主執行緒進行，因為輸出與計數本身並非執行緒安全。
 
 #### 侷限
 
-並行 bug 是機率性的,通過測試不等於沒有 bug,之後會加入 ThreadSanitizer (TODO)。
+並行 bug 是機率性的，通過測試不等於沒有 bug，之後會加入 ThreadSanitizer (TODO)。
 
 ## 設計取捨
 
-1. 耗盡時回傳 nullptr,而非丟 `std::bad_alloc`:
-    * 理由:嵌入式情境。例外機制需要 unwinding table 佔 ROM,且丟例外的延遲不可預測,與「O(1) 最壞延遲」的設計目標衝突。
-    * 代價:使用者必須自己檢查回傳值,忘記檢查就是解引用 null 。
-2. 統計介面定位為診斷用途,不保證即時準確
-    * 理由:並行環境下在回傳瞬間就可能過時,想要一致的話需要鎖,違背 lock-free 目標。
+1. 耗盡時回傳 nullptr，而非丟 `std::bad_alloc`:
+    * 理由:嵌入式情境。例外機制需要 unwinding table 佔 ROM，且丟例外的延遲不可預測，與「O(1) 最壞延遲」的設計目標衝突。
+    * 代價:使用者必須自己檢查回傳值，忘記檢查就是解引用 null 。
+2. 統計介面定位為診斷用途，不保證即時準確
+    * 理由:並行環境下在回傳瞬間就可能過時，想要一致的話需要鎖，違背 lock-free 目標。
     * 代價:使用者不能用它做控制流程判斷。已在上方中明確標註。
 3. operator new 使用具體型別而非泛型模板
-    * 理由:原本寫成 `template<typename Pool> void* operator new(size_t, Pool&)`,結果 `std::set` 內部的 `::new(__node) _Rb_tree_node<...>` 也匹配到這個多載,編譯時報出「對紅黑樹節點指標呼叫 blocksize()」的錯誤。改回 `MemoryPool<P,B>&` 恢復型別隔離。
-    * 教訓:過度泛型會破壞型別隔離,operator new 這種全域多載尤其危險。
-4. makeUnique 採用 placement new 的自動回收,而非手動 try/catch
-    * 理由:建構子丟例外時,編譯器自動呼叫配對的 placement delete,程式碼最短。
-    * 代價:GCC 的 -Wmismatched-new-delete 對此有誤報,需局部抑制。已用 Boom 測試(1000 次例外)證明回收正確。
+    * 理由:原本寫成 `template<typename Pool> void* operator new(size_t, Pool&)`，結果 `std::set` 內部的 `::new(__node) _Rb_tree_node<...>` 也匹配到這個多載，編譯時報出「對紅黑樹節點指標呼叫 blocksize()」的錯誤。改回 `MemoryPool<P,B>&` 恢復型別隔離。
+    * 教訓:過度泛型會破壞型別隔離，operator new 這種全域多載尤其危險。
+4. makeUnique 採用 placement new 的自動回收，而非手動 try/catch
+    * 理由:建構子丟例外時，編譯器自動呼叫配對的 placement delete，程式碼最短。
+    * 代價:GCC 的 -Wmismatched-new-delete 對此有誤報，需局部抑制。已用 Boom 測試(1000 次例外)證明回收正確。
+5. 統計介面不做跨變數的 assert
+    * 理由:used() <= peakUsage() 涉及兩個獨立的原子變數,兩次 load 之間狀態可能改變,強行斷言會使診斷函式誤中止程式。
 
 ## 已知限制
 
-* ABA 問題尚未修復 —— 高競爭下可能導致同一區塊被重複配置。分析見 ABA 章節,修復進行中。
-* 未進行 ThreadSanitizer 驗證(MinGW 不支援,需 Linux 環境)
+* 未進行 ThreadSanitizer 驗證(MinGW 不支援，需 Linux 環境)
 * 未做效能 benchmark 與 new/delete 的延遲對比
 * 多尺寸池分派(16/32/64 bytes)未實作
 * 未建置 CMake / CI
