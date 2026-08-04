@@ -97,12 +97,12 @@ head ─→ idx 0 ─next_index→ idx 1 ─→ ... ─→ NULL_IDX (0xFFFF)
 
 壓力測試(8 執行緒、8 塊區塊的池子、每執行緒 100 萬次 allocate/deallocate)在 allocate() 的 CAS 迴圈中發生 Segmentation fault:
 
-![ABA_error_image1](./ABA_error_image1.png)
+![ABA_error_image1](./docs/ABA_error_image1.png)
 
 除錯器顯示 node = 0x5。這不是合法的記憶體位址(合法的位址應該為8的倍數)，而是某條執行緒寫入的 thread_id —— 證明 free list 中混入了一個正在被當作資料使用的區塊。
 
-![ABA_error_image2](./ABA_error_image2.png)
-![ABA_error_image3](./ABA_error_image3.png)
+![ABA_error_image2](./docs/ABA_error_image2.png)
+![ABA_error_image3](./docs/ABA_error_image3.png)
 
 ### 根因
 
@@ -155,7 +155,30 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 
 #### 侷限
 
-並行 bug 是機率性的，通過測試不等於沒有 bug，之後會加入 ThreadSanitizer (TODO)。
+並行 bug 是機率性的，通過測試不等於沒有 bug 。
+壓力測試全綠，但 TSan 仍偵測到 data race(見下節)。
+
+### ThreadSanitizer 驗證
+
+**環境**:WSL2 Ubuntu 20.04 / GCC 10
+**編譯**:`g++-10 -std=c++17 -g -O1 -fsanitize=thread -pthread test_main.cpp -o test_tsan`
+**執行**:`setarch $(uname -m) -R ./test_tsan`(WSL 需停用 ASLR,否則 TSan 的影子記憶體映射會失敗)
+
+測試全綠的情況下，TSan 仍偵測到兩處 data race:
+
+```text
+WARNING: ThreadSanitizer: data race
+  Write of size 4 by thread T2:
+    test_main.cpp:65    測試端寫入 thread_id
+  Previous read of size 8 by thread T3:
+    MemoryPool.hpp:170  allocate — 讀取 node->next_index
+```
+
+成因:`allocate` 在 CAS 之前先讀取 `next_index`(speculative read),
+此時該區塊可能正被另一條執行緒 `deallocate` 寫入。tagged index 保證了
+CAS 的**結果**正確(版本號不符會重試)，但未消除這次讀取本身的 race。
+
+完整報告見 [docs/tsan_before_fix.log](./docs/tsan_before_fix.log)
 
 ## 設計取捨
 
@@ -176,7 +199,7 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 
 ## 已知限制
 
-* 未進行 ThreadSanitizer 驗證(MinGW 不支援，需 Linux 環境)
+* TSan 偵測到的 speculative read race 尚未修復(next_index 需改為 atomic)
 * 未做效能 benchmark 與 new/delete 的延遲對比
 * 多尺寸池分派(16/32/64 bytes)未實作
 * 未建置 CMake / CI

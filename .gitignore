@@ -1,1 +1,8 @@
 .vscode/
+
+*.exe
+*.o
+*.out
+test_linux
+test_tsan
+test_main

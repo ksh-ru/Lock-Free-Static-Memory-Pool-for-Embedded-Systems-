@@ -1,0 +1,231 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=3826)
+  Write of size 4 at 0x55555555d1a0 by thread T2:
+    #0 void threadTask1<MemoryPool<256ul, 32ul> >(unsigned int, MemoryPool<256ul, 32ul>&) /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:65 (test_tsan+0x406d)
+    #1 void std::__invoke_impl<void, void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >(std::__invoke_other, void (*&&)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int&&, std::reference_wrapper<MemoryPool<256ul, 32ul> >&&) /usr/include/c++/10/bits/invoke.h:60 (test_tsan+0x2d81)
+    #2 std::__invoke_result<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >::type std::__invoke<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >(void (*&&)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int&&, std::reference_wrapper<MemoryPool<256ul, 32ul> >&&) /usr/include/c++/10/bits/invoke.h:95 (test_tsan+0x2d81)
+    #3 void std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > >::_M_invoke<0ul, 1ul, 2ul>(std::_Index_tuple<0ul, 1ul, 2ul>) /usr/include/c++/10/thread:264 (test_tsan+0x2d81)
+    #4 std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > >::operator()() /usr/include/c++/10/thread:271 (test_tsan+0x2d81)
+    #5 std::thread::_State_impl<std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > > >::_M_run() /usr/include/c++/10/thread:215 (test_tsan+0x2d81)
+    #6 <null> <null> (libstdc++.so.6+0xd6df3)
+
+  Previous read of size 8 at 0x55555555d1a0 by thread T3:
+    #0 MemoryPool<256ul, 32ul>::allocate() /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/MemoryPool.hpp:170 (test_tsan+0x3dd4)
+    #1 void threadTask1<MemoryPool<256ul, 32ul> >(unsigned int, MemoryPool<256ul, 32ul>&) /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:59 (test_tsan+0x405d)
+    #2 void std::__invoke_impl<void, void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >(std::__invoke_other, void (*&&)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int&&, std::reference_wrapper<MemoryPool<256ul, 32ul> >&&) /usr/include/c++/10/bits/invoke.h:60 (test_tsan+0x2d81)
+    #3 std::__invoke_result<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >::type std::__invoke<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >(void (*&&)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int&&, std::reference_wrapper<MemoryPool<256ul, 32ul> >&&) /usr/include/c++/10/bits/invoke.h:95 (test_tsan+0x2d81)
+    #4 void std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > >::_M_invoke<0ul, 1ul, 2ul>(std::_Index_tuple<0ul, 1ul, 2ul>) /usr/include/c++/10/thread:264 (test_tsan+0x2d81)
+    #5 std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > >::operator()() /usr/include/c++/10/thread:271 (test_tsan+0x2d81)
+    #6 std::thread::_State_impl<std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > > >::_M_run() /usr/include/c++/10/thread:215 (test_tsan+0x2d81)
+    #7 <null> <null> (libstdc++.so.6+0xd6df3)
+
+  Location is global 'test_pool_4' of size 280 at 0x55555555d180 (test_tsan+0x0000000091a0)
+
+  Thread T2 (tid=3829, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:962 (libtsan.so.0+0x5ea79)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xd70c9)
+    #2 main /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:213 (test_tsan+0x2abd)
+
+  Thread T3 (tid=3830, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:962 (libtsan.so.0+0x5ea79)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xd70c9)
+    #2 main /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:213 (test_tsan+0x2abd)
+
+SUMMARY: ThreadSanitizer: data race /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:65 in void threadTask1<MemoryPool<256ul, 32ul> >(unsigned int, MemoryPool<256ul, 32ul>&)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=3826)
+  Write of size 4 at 0x55555555d180 by thread T3:
+    #0 void threadTask1<MemoryPool<256ul, 32ul> >(unsigned int, MemoryPool<256ul, 32ul>&) /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:65 (test_tsan+0x406d)
+    #1 void std::__invoke_impl<void, void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >(std::__invoke_other, void (*&&)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int&&, std::reference_wrapper<MemoryPool<256ul, 32ul> >&&) /usr/include/c++/10/bits/invoke.h:60 (test_tsan+0x2d81)
+    #2 std::__invoke_result<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >::type std::__invoke<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >(void (*&&)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int&&, std::reference_wrapper<MemoryPool<256ul, 32ul> >&&) /usr/include/c++/10/bits/invoke.h:95 (test_tsan+0x2d81)
+    #3 void std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > >::_M_invoke<0ul, 1ul, 2ul>(std::_Index_tuple<0ul, 1ul, 2ul>) /usr/include/c++/10/thread:264 (test_tsan+0x2d81)
+    #4 std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > >::operator()() /usr/include/c++/10/thread:271 (test_tsan+0x2d81)
+    #5 std::thread::_State_impl<std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > > >::_M_run() /usr/include/c++/10/thread:215 (test_tsan+0x2d81)
+    #6 <null> <null> (libstdc++.so.6+0xd6df3)
+
+  Previous read of size 8 at 0x55555555d180 by thread T2:
+    #0 MemoryPool<256ul, 32ul>::allocate() /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/MemoryPool.hpp:170 (test_tsan+0x3dd4)
+    #1 void threadTask1<MemoryPool<256ul, 32ul> >(unsigned int, MemoryPool<256ul, 32ul>&) /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:59 (test_tsan+0x405d)
+    #2 void std::__invoke_impl<void, void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >(std::__invoke_other, void (*&&)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int&&, std::reference_wrapper<MemoryPool<256ul, 32ul> >&&) /usr/include/c++/10/bits/invoke.h:60 (test_tsan+0x2d81)
+    #3 std::__invoke_result<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >::type std::__invoke<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > >(void (*&&)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int&&, std::reference_wrapper<MemoryPool<256ul, 32ul> >&&) /usr/include/c++/10/bits/invoke.h:95 (test_tsan+0x2d81)
+    #4 void std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > >::_M_invoke<0ul, 1ul, 2ul>(std::_Index_tuple<0ul, 1ul, 2ul>) /usr/include/c++/10/thread:264 (test_tsan+0x2d81)
+    #5 std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > >::operator()() /usr/include/c++/10/thread:271 (test_tsan+0x2d81)
+    #6 std::thread::_State_impl<std::thread::_Invoker<std::tuple<void (*)(unsigned int, MemoryPool<256ul, 32ul>&), unsigned int, std::reference_wrapper<MemoryPool<256ul, 32ul> > > > >::_M_run() /usr/include/c++/10/thread:215 (test_tsan+0x2d81)
+    #7 <null> <null> (libstdc++.so.6+0xd6df3)
+
+  Location is global 'test_pool_4' of size 280 at 0x55555555d180 (test_tsan+0x000000009180)
+
+  Thread T3 (tid=3830, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:962 (libtsan.so.0+0x5ea79)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xd70c9)
+    #2 main /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:213 (test_tsan+0x2abd)
+
+  Thread T2 (tid=3829, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:962 (libtsan.so.0+0x5ea79)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xd70c9)
+    #2 main /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:213 (test_tsan+0x2abd)
+
+SUMMARY: ThreadSanitizer: data race /mnt/c/Users/km233/Desktop/coding/side_project/Lock-Free_Static_Memory_Pool_for_Embedded_Systems/test_main.cpp:65 in void threadTask1<MemoryPool<256ul, 32ul> >(unsigned int, MemoryPool<256ul, 32ul>&)
+==================
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	pool fully allocated
+✅ [PASS]	pool should be exhausted
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	pool fully allocated
+✅ [PASS]	test04 initial: used
+✅ [PASS]	test04 initial: available
+✅ [PASS]	test04 initial: peak
+✅ [PASS]	test04 1st Round: used
+✅ [PASS]	test04 1st Round: available
+✅ [PASS]	test04 1st Round: peak
+✅ [PASS]	test04 2nd Round: used
+✅ [PASS]	test04 2nd Round: available
+✅ [PASS]	test04 2nd Round: peak
+✅ [PASS]	test04 3rd Round: used
+✅ [PASS]	test04 3rd Round: available
+✅ [PASS]	test04 3rd Round: peak
+✅ [PASS]	test04 4th Round: used
+✅ [PASS]	test04 4th Round: available
+✅ [PASS]	test04 4th Round: peak
+✅ [PASS]	test04 Return: used
+✅ [PASS]	test04 Return: available
+✅ [PASS]	test04 Return: peak
+✅ [PASS]	RAII: Before
+✅ [PASS]	makeUnique: value
+✅ [PASS]	RAII: During
+✅ [PASS]	RAII: After
+✅ [PASS]	makeUnique: null when full
+✅ [PASS]	exception safety
+✅ [PASS]	Multi-threads: used()
+✅ [PASS]	Multi-threads: peakUsage()
+✅ [PASS]	no block handed to two threads
+[PASS] 158/158
+[FAIL] 0/158
+ThreadSanitizer: reported 2 warnings

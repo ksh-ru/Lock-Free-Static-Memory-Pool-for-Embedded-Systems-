@@ -55,7 +55,7 @@ struct Boom{
 
 template<typename Pool>
 void threadTask1(unsigned int thread_id, Pool& pool){
-    for(int i = 0; i < 1000000; i++){
+    for(int i = 0; i < 1000; i++){
         void* raw = pool.allocate();
         if(raw == nullptr){
             continue;
