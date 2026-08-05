@@ -62,7 +62,7 @@ private:
 	// 管理下一個節點的指向
 	struct FreeNode
 	{
-		uint64_t next_index;
+		std::atomic<uint64_t> next_index;
 	};
 
 	static_assert(POOL_SIZE > 0, "POOL_SIZE 不能為 0");
@@ -147,8 +147,9 @@ MemoryPool<POOL_SIZE, BLOCK_SIZE>::MemoryPool()
 	FreeNode* curr = indexToPtr(TaggedIndex::unpackIndex(head.load(std::memory_order_relaxed)));
 	for (size_t index = 1; index < capacity(); index++)
 	{
-		curr->next_index = index;
-		curr = indexToPtr(curr->next_index);
+		curr->next_index.store(index, std::memory_order_relaxed);
+		uint64_t next = curr->next_index.load(std::memory_order_relaxed);
+		curr = indexToPtr(next);
 	}
 	curr->next_index = TaggedIndex::NULL_IDX;
 }
@@ -167,7 +168,8 @@ void* MemoryPool<POOL_SIZE, BLOCK_SIZE>::allocate() noexcept
 
 		if(head_index != TaggedIndex::NULL_IDX){
 			node = indexToPtr(head_index);
-			uint64_t new_handle = TaggedIndex::pack(node->next_index, head_version + 1); // 每次成功修改 head 都將版本號 +1。阻擋 ABA
+			uint64_t next = node->next_index.load(std::memory_order_relaxed);
+			uint64_t new_handle = TaggedIndex::pack(next, head_version + 1); // 每次成功修改 head 都將版本號 +1。阻擋 ABA
 
 			if(head.compare_exchange_weak(head_handle, new_handle, std::memory_order_acquire, std::memory_order_acquire)) // CAS 成功就跳出迴圈
 				break;
@@ -194,7 +196,7 @@ void MemoryPool<POOL_SIZE, BLOCK_SIZE>::deallocate(void *ptr) noexcept
 		uint64_t old_head_handle = head.load(std::memory_order_relaxed);
 		uint64_t new_handle;
 		do{
-			node->next_index = TaggedIndex::unpackIndex(old_head_handle);
+			node->next_index.store(TaggedIndex::unpackIndex(old_head_handle), std::memory_order_relaxed);
 			uint64_t self_index = ptrToIndex(node);
 			new_handle = TaggedIndex::pack(self_index, TaggedIndex::unpackVersion(old_head_handle) + 1); // 每次成功修改 head 都將版本號 +1,使 CAS 能分辨, 阻擋 ABA
 		} while (!head.compare_exchange_weak(old_head_handle, new_handle, std::memory_order_release, std::memory_order_relaxed));

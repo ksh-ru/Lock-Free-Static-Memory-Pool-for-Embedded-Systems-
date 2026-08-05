@@ -1,0 +1,160 @@
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	pool fully allocated
+✅ [PASS]	pool should be exhausted
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	alignment
+✅ [PASS]	no duplicate
+✅ [PASS]	pool fully allocated
+✅ [PASS]	test04 initial: used
+✅ [PASS]	test04 initial: available
+✅ [PASS]	test04 initial: peak
+✅ [PASS]	test04 1st Round: used
+✅ [PASS]	test04 1st Round: available
+✅ [PASS]	test04 1st Round: peak
+✅ [PASS]	test04 2nd Round: used
+✅ [PASS]	test04 2nd Round: available
+✅ [PASS]	test04 2nd Round: peak
+✅ [PASS]	test04 3rd Round: used
+✅ [PASS]	test04 3rd Round: available
+✅ [PASS]	test04 3rd Round: peak
+✅ [PASS]	test04 4th Round: used
+✅ [PASS]	test04 4th Round: available
+✅ [PASS]	test04 4th Round: peak
+✅ [PASS]	test04 Return: used
+✅ [PASS]	test04 Return: available
+✅ [PASS]	test04 Return: peak
+✅ [PASS]	RAII: Before
+✅ [PASS]	makeUnique: value
+✅ [PASS]	RAII: During
+✅ [PASS]	RAII: After
+✅ [PASS]	makeUnique: null when full
+✅ [PASS]	exception safety
+✅ [PASS]	Multi-threads: used()
+✅ [PASS]	Multi-threads: peakUsage()
+✅ [PASS]	no block handed to two threads
+[PASS] 158/158
+[FAIL] 0/158

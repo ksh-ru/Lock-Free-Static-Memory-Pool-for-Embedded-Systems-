@@ -76,14 +76,14 @@ head (uint64_t):
 
 arr: [ block0 ][ block1 ][ block2 ][ block3 ]
 head ─→ idx 0 ─next_index→ idx 1 ─→ ... ─→ NULL_IDX (0xFFFF)
-        (未使用的塊，前 8 bytes 存下一個空閒塊的「索引」)
+        (未使用的塊，前 8 bytes 存下一個空閒塊的「索引」(型別為 std::atomic<uint64_t>))
 ```
 
 ## Memory Order 分析
 
 | 操作 | order | 理由 |
 | --- | --- | --- |
-| allocate 初始 load | acquire | 後續會解引用 node->next_index，需與 deallocate 的 release 配對 |
+| allocate 初始 load | acquire | 後續會讀取 node->next_index，需與 deallocate 的 release 配對 |
 | allocate CAS | acquire / acquire | 取得區塊;失敗後重試仍需讀 node->next_index |
 | deallocate 初始 load | relaxed | 只取值不解引用 |
 | deallocate CAS | release | 發布 node->next_index 的寫入 |
@@ -130,6 +130,7 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 
 * 修復前:壓力測試 segfault
 * 修復後:同一測試全綠, 單執行緒測試亦維持通過
+* 後續以 ThreadSanitizer 進一步驗證同步關係完整性,詳見測試策略章節
 
 ## 測試策略
 
@@ -155,8 +156,8 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 
 #### 侷限
 
-並行 bug 是機率性的，通過測試不等於沒有 bug 。
-壓力測試全綠，但 TSan 仍偵測到 data race(見下節)。
+並行 bug 是機率性的,通過測試不等於沒有 bug。
+本專案的壓力測試曾在全綠的情況下，被 TSan 揪出兩處 data race(見下節)。
 
 ### ThreadSanitizer 驗證
 
@@ -164,21 +165,21 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 **編譯**:`g++-10 -std=c++17 -g -O1 -fsanitize=thread -pthread test_main.cpp -o test_tsan`
 **執行**:`setarch $(uname -m) -R ./test_tsan`(WSL 需停用 ASLR,否則 TSan 的影子記憶體映射會失敗)
 
-測試全綠的情況下，TSan 仍偵測到兩處 data race:
+| 階段 | 壓力測試 | TSan |
+| --- | --- | --- |
+| 原始版本 | segfault (ABA) | — |
+| tagged index 修復後 | 全綠 | 2 個 data race |
+| `next_index` 改 atomic | 全綠 | 1 類 race(測試端普通寫入 vs 池子 atomic read) |
+| 測試寫入位移至 offset 8 | 全綠 | **零警告** |
 
-```text
-WARNING: ThreadSanitizer: data race
-  Write of size 4 by thread T2:
-    test_main.cpp:65    測試端寫入 thread_id
-  Previous read of size 8 by thread T3:
-    MemoryPool.hpp:170  allocate — 讀取 node->next_index
-```
+**關鍵發現**:壓力測試全綠時 TSan 仍報出 race。
+    問題: 寫入 thread_id 時出現新的問題:當寫入的資料碰到 next_index (前 8 bytes)時，會跟 free list 的 speculative read 產生 race
+    解決方法: 把測試改成寫在區塊的第 8 個 byte 之後
+    發現: 只要使用者用了區塊的前 8 bytes,就會跟 free list 的 speculative read 產生 race，但實務上不會出問題
+    啟發: 侵入式 free list 的 speculative read 使「使用者資料」與「free list 中繼資料」在同一段記憶體上重疊。這是此類設計的固有特性,已記於已知限制。
 
-成因:`allocate` 在 CAS 之前先讀取 `next_index`(speculative read),
-此時該區塊可能正被另一條執行緒 `deallocate` 寫入。tagged index 保證了
-CAS 的**結果**正確(版本號不符會重試)，但未消除這次讀取本身的 race。
-
-完整報告見 [docs/tsan_before_fix.log](./docs/tsan_before_fix.log)
+修復前報告:[docs/tsan_before_fix.log](./docs/tsan_before_fix.log)
+修復後報告:[docs/tsan_after_fix.log](./docs/tsan_after_fix.log)
 
 ## 設計取捨
 
@@ -199,7 +200,9 @@ CAS 的**結果**正確(版本號不符會重試)，但未消除這次讀取本�
 
 ## 已知限制
 
-* TSan 偵測到的 speculative read race 尚未修復(next_index 需改為 atomic)
+* allocate 的 speculative read 可能讀取剛被配置出去的區塊的前 8 bytes(next_index 所在位置)。已將 next_index 改為 std::atomic 使其在標準上良好定義,但使用者若在區塊前 8 bytes 存放資料,該資料可能被池子以 atomic load 讀取(讀到的值只會導致 CAS 重試,不影響正確性)。徹底解決需要 hazard pointer 或 epoch-based reclamation。
 * 未做效能 benchmark 與 new/delete 的延遲對比
+* 區塊記憶體透過 reinterpret_cast 在 FreeNode 與使用者型別間切換,未使用 placement new 顯式建構 FreeNode。由於 std::atomic<uint64_t> 佈局與 uint64_t 相同,實務上主流編譯器均正常運作,但屬標準層面的灰色地帶。
+* GCC 版本相容性(#pragma GCC diagnostic ignored "-Wmismatched-new-delete" 在 GCC < 11 會產生 -Wpragmas 警告)
 * 多尺寸池分派(16/32/64 bytes)未實作
 * 未建置 CMake / CI

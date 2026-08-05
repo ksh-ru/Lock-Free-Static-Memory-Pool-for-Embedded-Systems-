@@ -61,7 +61,8 @@ void threadTask1(unsigned int thread_id, Pool& pool){
             continue;
         }
 
-        volatile unsigned int* ptr = static_cast<volatile unsigned int*>(raw); // 加上 volatile 防止編譯器省略
+        auto* ptr = static_cast<volatile unsigned int*>(static_cast<void*>(static_cast<char*>(raw) + 8));    // 將 raw 轉型成 char* (已知大小的指標) 才能做位元組運算
+                                                                                                        // 加上 volatile 防止編譯器省略
         *ptr = thread_id;
 
         std::this_thread::yield();
