@@ -1,5 +1,7 @@
 # 專案名稱: 嵌入式無鎖靜態記憶體池 (Lock-Free Static Memory Pool for Embedded Systems)
 
+![CI](https://github.com/ksh-ru/Lock-Free-Static-Memory-Pool-for-Embedded-Systems-/actions/workflows/ci.yml/badge.svg)
+
 ## 專案情境設定
 
 * 在 Windows 上模擬一塊微控制器 (MCU) 的環境。嚴格禁止在執行期間呼叫作業系統的 malloc 或 new。這個型別只能宣告為全域/靜態物件。
@@ -283,4 +285,3 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 
 * per-thread free list:每條執行緒持有獨立的小型 free list，耗盡時才向全域池借用(malloc 的 tcache 思路)。可同時保有「總量編譯期固定」與「低爭用」，是解決多執行緒擴展性的正確方向。
 * 多尺寸池分派(16/32/64 bytes)實作
-* * GitHub Actions CI(CMake 建置已完成)
