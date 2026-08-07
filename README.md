@@ -195,20 +195,45 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 **方法**:1000 批 × 每批 1000 次 `allocate` + `deallocate`，取每批平均
 **對照組**:`new Block32` / `delete`(`Block32` 為 32 bytes 的 struct，與池子區塊大小一致)
 
-### 結果(單執行緒，單位 ns)
+### 結果
+
+#### **單執行緒(單位 ns)**
 
 | | p50 | p99 | p99.9 | max |
 | --- | --- | --- | --- | --- |
-| MemoryPool | 19.2 | 21.0 | 24.4 | 27.5 |
-| new/delete | 25.9 | 31.7 | 88.5 | 112.0 |
+| MemoryPool | 19.7 | 26.2 | 50.8 | 52.6 |
+| MutexPool | 21.9 | 28.8 | 45.7 | 58.1 |
+| new/delete | 26.5 | 35.1 | 86.2 | 95.6 |
 
-(六次執行取一次;MemoryPool 的 p50 六次皆為 19.2)
+#### **多執行緒(單位 M ops / sec)**
+
+| | N=1 | N=2 | N=4 | N=8 |
+| --- | --- | --- | --- | --- |
+| MemoryPool | 48.7 | 12.0 | 6.1 | 5.4 |
+| MutexPool | 43.9 | 19.6 | 29.5 | 15.5 |
+| new/delete | 36.4 | 69.0 | 130.4 | 159.2 |
 
 ### 觀察
 
-* **p50 改善約 26%**，且具高度的一致性:MemoryPool 的 p50 在六次獨立執行中完全相同(19.2 ns)，對應到固定的指令序列(一次 CAS + 數個位元運算)，不存在會走到不同路徑的分支。
-* **尾端延遲**:`new`/`delete` 的 p99.9 穩定落在 68~94 ns，顯著高於 p50。因為通用配置器偶爾需走 bin 搜尋、區塊合併或系統呼叫。MemoryPool 的路徑長度固定，理論上無此類尖峰。
-* **MemoryPool 的 max 波動較大(23.7 ~ 107.3)**，推測來源是 OS 排程干擾(批次執行中途被切換出去，整批平均被拉高)，而非配置器本身。在通用作業系統上無法排除;p50 與 p99 是相對乾淨的指標。
+* **單執行緒**
+* **p50 改善約 26%**，且具高度的一致性:p50 三次執行完全一致(MemoryPool 19.7 / MutexPool 21.9 / new 26.5),對應到固定長度的指令序列，不存在會走到不同路徑的分支。
+* **尾端延遲**:`new`/`delete` 的 p99.9 為 86.2 ns，顯著高於兩個池子(45.7 / 50.8 ns)。因為通用配置器偶爾需走 bin 搜尋、區塊合併或系統呼叫。MemoryPool 的路徑長度固定，理論上無此類尖峰。
+* **MemoryPool 的 max 波動較大(28.9 ~ 131.5,)**，推測來源是 OS 排程干擾(批次執行中途被切換出去，整批平均被拉高)，而非配置器本身。在通用作業系統上無法排除;p50 與 p99 是相對乾淨的指標。
+* **MemoryPool 僅比 MutexPool 快 10%**:無競爭時 std::mutex 走 uncontended 快速路徑,成本與一次 CAS 相當。lock-free 的複雜度在此情境下幾乎沒有回報。
+
+* **多執行緒**
+* **MemoryPool 在 N≥2 時 throughput 崩落(48.7 → 12.0 M ops/s)**。單一共享 head 造成 cache line 在核心間持續彈跳,所有 CAS 都需取得該列的獨佔權。
+* **MutexPool 較平穩**:mutex 競爭時會讓執行緒睡眠,減少對快取列的持續存取;lock-free 的持續重試反而加劇爭用。lock-free 保證的是無阻塞性(不因單一執行緒被中斷而全體停滯),不是絕對效能。
+* **new/delete 線性增長**:現代 malloc 具備 thread-local cache,小物件配置幾乎不碰共享狀態。代價是記憶體用量不可預測、需執行期向 OS 索取，這正是本專案的嵌入式情境所禁止的。
+
+### 優化嘗試:cache line 對齊(已回退)
+
+* **假設**:head 與兩個統計計數器共佔一條 cache line,可能因 false sharing 互相干擾。
+* **實驗**:三個 atomic 成員加上 alignas(64)。
+* **結果**:多執行緒吞吐量無顯著改善(N=2: 12.4 → 11.1 M ops/s)。據此判定瓶頸為 true sharing(所有執行緒爭用同一個 head)而非 false sharing。
+* **決策**:回退。 alignas(64) 為每個 atomic 引入至多 56 bytes padding;對 MemoryPool<256, 32> 而言是 75% 的記憶體膨脹,與「模擬 MCU 受限 SRAM」的核心約束直接衝突。在記憶體極度受限的情境下,用 75% 的空間換取測量不出的改善是錯誤的取捨。
+
+* **結論與適用邊界**:MemoryPool 的價值在於單執行緒下最低且最可預測的延遲、零動態配置、記憶體用量編譯期固定。不在於多執行緒吞吐量。單一共享 free list 的架構限制了擴展性。改善方向見未來工作。
 
 ### 量測方法的說明
 
@@ -241,8 +266,12 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 ## 已知限制
 
 * allocate 的 speculative read 可能讀取剛被配置出去的區塊的前 8 bytes(next_index 所在位置)。已將 next_index 改為 std::atomic 使其在標準上良好定義，但使用者若在區塊前 8 bytes 存放資料，該資料可能被池子以 atomic load 讀取(讀到的值只會導致 CAS 重試，不影響正確性)。徹底解決需要 hazard pointer 或 epoch-based reclamation。
-* 效能測量僅涵蓋單執行緒;多執行緒競爭下的表現尚未量化
+* 多執行緒吞吐量受限於單一共享 free list;N≥2 時因 cache line 爭用而顯著下降(見效能測量)。改善方向見未來工作。
 * 區塊記憶體透過 reinterpret_cast 在 FreeNode 與使用者型別間切換，未使用 placement new 顯式建構 FreeNode。由於 std::atomic<uint64_t> 佈局與 uint64_t 相同，實務上主流編譯器均正常運作，但屬標準層面的灰色地帶。
 * GCC 版本相容性(#pragma GCC diagnostic ignored "-Wmismatched-new-delete" 在 GCC < 11 會產生 -Wpragmas 警告)
-* 多尺寸池分派(16/32/64 bytes)未實作
-* 未建置 CMake / CI
+
+## 未來工作
+
+* per-thread free list:每條執行緒持有獨立的小型 free list,耗盡時才向全域池借用(malloc 的 tcache 思路)。可同時保有「總量編譯期固定」與「低爭用」,是解決多執行緒擴展性的正確方向。
+* 多尺寸池分派(16/32/64 bytes)實作
+* 建置 CMake / CI
