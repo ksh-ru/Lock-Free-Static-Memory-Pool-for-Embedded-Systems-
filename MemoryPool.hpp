@@ -234,11 +234,15 @@ template <typename T, typename Deleter>
 using PoolPtr = std::unique_ptr<T, Deleter>;
 
 // 根據自定義 Deleter 來設計 RAII 功能
+#if defined(__GNUC__) && __GNUC__ >= 11
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete" // Boom 測試已證明例外路徑正確回收,此為 GCC 對模板 placement delete 的誤報
+#endif
 template <typename T, typename MyPool, typename... Args>
 PoolPtr<T, PoolDeleter<T, MyPool>> makeUnique(MyPool& pool, Args&&... args){
 	T* p = new (pool) T(std::forward<Args>(args)...);    // placement new 在指定pool上儲存資料 (將 args... 傳入 T 的建構函數); 使用 new(pool) 建構才能在丟回異常時自動回收 (placement delete)，使用 new(mem) 的話則無法
 	return PoolPtr<T, PoolDeleter<T, MyPool>>(p, PoolDeleter<T, MyPool>{&pool});  // 傳入 pool 才能在刪除時在正確的 pool 中自動釋放位址	
 }
+#if defined(__GNUC__) && __GNUC__ >= 11
 #pragma GCC diagnostic pop
+#endif
