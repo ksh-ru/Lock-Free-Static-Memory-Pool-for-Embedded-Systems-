@@ -59,6 +59,14 @@ if (p != nullptr) { ... }
 
 **編譯**:`g++ -std=c++17 -pthread your_code.cpp`
 
+#### **編譯設定表**
+
+| 用途 | Flag |
+| --- | --- |
+| 功能測試 | `-O0 -g -Wall -Wextra -Wshadow` |
+| ThreadSanitizer (要在 Linux 環境下) | `-O1 -g -fsanitize=thread` |
+| Benchmark | `-O2` |
+
 ### 工具
 
 | 簽章 | 說明 |
@@ -173,13 +181,45 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
 | 測試寫入位移至 offset 8 | 全綠 | **零警告** |
 
 **關鍵發現**:壓力測試全綠時 TSan 仍報出 race。
-    問題: 寫入 thread_id 時出現新的問題:當寫入的資料碰到 next_index (前 8 bytes)時，會跟 free list 的 speculative read 產生 race
-    解決方法: 把測試改成寫在區塊的第 8 個 byte 之後
-    發現: 只要使用者用了區塊的前 8 bytes,就會跟 free list 的 speculative read 產生 race，但實務上不會出問題
-    啟發: 侵入式 free list 的 speculative read 使「使用者資料」與「free list 中繼資料」在同一段記憶體上重疊。這是此類設計的固有特性,已記於已知限制。
+
+* **問題**: 寫入 thread_id 時出現新的問題:當寫入的資料碰到 next_index (前 8 bytes)時，會跟 free list 的 speculative read 產生 race
+* **解決方法**: 把測試改成寫在區塊的第 8 個 byte 之後
+* **啟發**: 侵入式 free list 使「使用者資料」與「free list 中繼資料」在同一段記憶體上重疊。這是此類設計的固有特性(已記於已知限制)。
 
 修復前報告:[docs/tsan_before_fix.log](./docs/tsan_before_fix.log)
 修復後報告:[docs/tsan_after_fix.log](./docs/tsan_after_fix.log)
+
+## 效能測量
+
+**環境**:Windows / MinGW GCC 14 / `-O2`
+**方法**:1000 批 × 每批 1000 次 `allocate` + `deallocate`，取每批平均
+**對照組**:`new Block32` / `delete`(`Block32` 為 32 bytes 的 struct，與池子區塊大小一致)
+
+### 結果(單執行緒，單位 ns)
+
+| | p50 | p99 | p99.9 | max |
+| --- | --- | --- | --- | --- |
+| MemoryPool | 19.2 | 21.0 | 24.4 | 27.5 |
+| new/delete | 25.9 | 31.7 | 88.5 | 112.0 |
+
+(六次執行取一次;MemoryPool 的 p50 六次皆為 19.2)
+
+### 觀察
+
+* **p50 改善約 26%**，且具高度的一致性:MemoryPool 的 p50 在六次獨立執行中完全相同(19.2 ns)，對應到固定的指令序列(一次 CAS + 數個位元運算)，不存在會走到不同路徑的分支。
+* **尾端延遲**:`new`/`delete` 的 p99.9 穩定落在 68~94 ns，顯著高於 p50。因為通用配置器偶爾需走 bin 搜尋、區塊合併或系統呼叫。MemoryPool 的路徑長度固定，理論上無此類尖峰。
+* **MemoryPool 的 max 波動較大(23.7 ~ 107.3)**，推測來源是 OS 排程干擾(批次執行中途被切換出去，整批平均被拉高)，而非配置器本身。在通用作業系統上無法排除;p50 與 p99 是相對乾淨的指標。
+
+### 量測方法的說明
+
+* **為何採批次平均**:Windows 上 `steady_clock` 的解析度是 100 ns，而單次 `allocate`+`deallocate` 約 19 ns ，比時脈的最小刻度還小。單次計時只會得到 0 或 100 的整數倍。改為量測整批 1000 次的總時間再平均，將解析度誤差稀釋。
+* **代價**:量到的是「批次平均延遲的分布」，單次的極端尖峰會被同批的其他 999 次稀釋。
+* **計時開銷**:`steady_clock::now()` 單次約 25.5 ns，比被測操作本身還慢。但批次量測中每批僅呼叫兩次 `now()`，分攤至1000次後約 0.05 ns，可忽略。
+* **防止最佳化**:`-O2` 下編譯器會判定「配置後立即釋放且結果未被使用」而刪除整個迴圈。以 `volatile` 累加指標值，避免迴圈被優化掉，使其具有可觀察的效果。
+
+### 比較的前提
+
+本測量的前提是「固定大小、生命週期在池內循環」的配置模式。這正是 MemoryPool 的設計目標場景。`new`/`delete` 作為通用配置器，需處理任意大小、記憶體碎片、跨執行緒歸還等本專案不支援的情境，其額外成本部分來自這些功能。此比較說明的是「在特定場景下專用配置器的優勢」，而非通用效能的優劣。
 
 ## 設計取捨
 
@@ -196,13 +236,13 @@ CAS 只比較指標的「值」，無法分辨「原本的 X」與「被取出�
     * 理由:建構子丟例外時，編譯器自動呼叫配對的 placement delete，程式碼最短。
     * 代價:GCC 的 -Wmismatched-new-delete 對此有誤報，需局部抑制。已用 Boom 測試(1000 次例外)證明回收正確。
 5. 統計介面不做跨變數的 assert
-    * 理由:used() <= peakUsage() 涉及兩個獨立的原子變數,兩次 load 之間狀態可能改變,強行斷言會使診斷函式誤中止程式。
+    * 理由:used() <= peakUsage() 涉及兩個獨立的原子變數，兩次 load 之間狀態可能改變，強行斷言會使診斷函式誤中止程式。
 
 ## 已知限制
 
-* allocate 的 speculative read 可能讀取剛被配置出去的區塊的前 8 bytes(next_index 所在位置)。已將 next_index 改為 std::atomic 使其在標準上良好定義,但使用者若在區塊前 8 bytes 存放資料,該資料可能被池子以 atomic load 讀取(讀到的值只會導致 CAS 重試,不影響正確性)。徹底解決需要 hazard pointer 或 epoch-based reclamation。
-* 未做效能 benchmark 與 new/delete 的延遲對比
-* 區塊記憶體透過 reinterpret_cast 在 FreeNode 與使用者型別間切換,未使用 placement new 顯式建構 FreeNode。由於 std::atomic<uint64_t> 佈局與 uint64_t 相同,實務上主流編譯器均正常運作,但屬標準層面的灰色地帶。
+* allocate 的 speculative read 可能讀取剛被配置出去的區塊的前 8 bytes(next_index 所在位置)。已將 next_index 改為 std::atomic 使其在標準上良好定義，但使用者若在區塊前 8 bytes 存放資料，該資料可能被池子以 atomic load 讀取(讀到的值只會導致 CAS 重試，不影響正確性)。徹底解決需要 hazard pointer 或 epoch-based reclamation。
+* 效能測量僅涵蓋單執行緒;多執行緒競爭下的表現尚未量化
+* 區塊記憶體透過 reinterpret_cast 在 FreeNode 與使用者型別間切換，未使用 placement new 顯式建構 FreeNode。由於 std::atomic<uint64_t> 佈局與 uint64_t 相同，實務上主流編譯器均正常運作，但屬標準層面的灰色地帶。
 * GCC 版本相容性(#pragma GCC diagnostic ignored "-Wmismatched-new-delete" 在 GCC < 11 會產生 -Wpragmas 警告)
 * 多尺寸池分派(16/32/64 bytes)未實作
 * 未建置 CMake / CI
